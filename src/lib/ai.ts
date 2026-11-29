@@ -1,7 +1,14 @@
 import OpenAI from "openai";
 import { z } from "zod";
 
-const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+function getOpenAI() {
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error("OPENAI_API_KEY is missing");
+  }
+
+  return new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+}
+
 const MODEL = process.env.OPENAI_MODEL!;
 
 const SYSTEM = `You analyze Amazon product reviews for a product-research tool.
@@ -31,7 +38,7 @@ export async function tagReviews(
     .map((r, i) => `[${i}] (${r.rating ?? "?"} stars) ${r.body}`)
     .join("\n\n");
 
-  const res = await client.chat.completions.create({
+  const res = await getOpenAI().chat.completions.create({
     model: MODEL,
     response_format: { type: "json_object" },
     messages: [

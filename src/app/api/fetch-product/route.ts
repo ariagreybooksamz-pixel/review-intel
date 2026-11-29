@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+function getSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !serviceRoleKey) {
+    throw new Error("Supabase environment variables are missing");
+  }
+
+  return createClient(url, serviceRoleKey);
+}
 
 export async function POST(req: NextRequest) {
   const { asin } = await req.json();
@@ -22,7 +28,7 @@ export async function POST(req: NextRequest) {
   const data = await res.json();
 
   // Save the raw response first so a re-run never costs another request
-  const { error } = await supabase
+  const { error } = await getSupabase()
     .from("products")
     .upsert({ asin: asin.toUpperCase(), raw: data }, { onConflict: "asin" });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
