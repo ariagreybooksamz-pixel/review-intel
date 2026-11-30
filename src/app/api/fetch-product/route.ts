@@ -13,9 +13,23 @@ function getSupabase() {
 }
 
 export async function POST(req: NextRequest) {
-  const { asin } = await req.json();
-  if (!/^[A-Z0-9]{10}$/i.test(asin ?? "")) {
+  const { asin: rawAsin, refresh } = await req.json();
+  const asin = String(rawAsin ?? "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{10}$/.test(asin)) {
     return NextResponse.json({ error: "Invalid ASIN" }, { status: 400 });
+  }
+
+  const supabase = getSupabase();
+
+  if (!refresh) {
+    const { data: cached } = await supabase
+      .from("products")
+      .select("raw")
+      .eq("asin", asin)
+      .maybeSingle();
+    if (cached?.raw) {
+      return NextResponse.json({ ok: true, cached: true, asin, data: cached.raw });
+    }
   }
 
   const res = await fetch(
@@ -27,11 +41,10 @@ export async function POST(req: NextRequest) {
   }
   const data = await res.json();
 
-  // Save the raw response first so a re-run never costs another request
-  const { error } = await getSupabase()
+  const { error } = await supabase
     .from("products")
-    .upsert({ asin: asin.toUpperCase(), raw: data }, { onConflict: "asin" });
+    .upsert({ asin, raw: data }, { onConflict: "asin" });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  return NextResponse.json({ ok: true, topLevelKeys: Object.keys(data) });
+  return NextResponse.json({ ok: true, cached: false, asin, data });
 }
