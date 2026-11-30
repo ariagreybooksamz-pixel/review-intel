@@ -6,6 +6,7 @@ export const maxDuration = 60;
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 type Kind = "complaint" | "missing_feature" | "praise";
 const KINDS: Kind[] = ["complaint", "missing_feature", "praise"];
+type Seen = { idx: Set<number>; ev: string[] };
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,17 +16,15 @@ export async function POST(req: NextRequest) {
     const { data: reviews } = await supabase.from("reviews").select("body,rating").eq("asin", a);
     if (!reviews || reviews.length === 0) return NextResponse.json({ error: "Add reviews first" }, { status: 400 });
 
-    // theme -> set of review indexes that mention it
-    const seen: Record<Kind, Map<string, Set<number>>> = {
-      complaint: new Map(), missing_feature: new Map(), praise: new Map(),
-    };
-    const add = (kind: Kind, list: string[], idx: number) => {
-      for (const raw of list) {
-        const theme = raw.trim().toLowerCase();
+    const seen: Record<Kind, Map<string, Seen>> = { complaint: new Map(), missing_feature: new Map(), praise: new Map() };
+    const add = (kind: Kind, list: { theme: string; evidence: string }[], idx: number) => {
+      for (const tag of list) {
+        const theme = tag.theme.trim().toLowerCase();
         if (!theme) continue;
-        const set = seen[kind].get(theme) ?? new Set<number>();
-        set.add(idx);
-        seen[kind].set(theme, set);
+        const cur = seen[kind].get(theme) ?? { idx: new Set<number>(), ev: [] };
+        cur.idx.add(idx);
+        if (tag.evidence.trim()) cur.ev.push(tag.evidence.trim());
+        seen[kind].set(theme, cur);
       }
     };
 
@@ -44,20 +43,22 @@ export async function POST(req: NextRequest) {
       KINDS.map(async (kind) => {
         const labels = [...seen[kind].keys()].slice(0, 80);
         const map = await mergeThemes(labels);
-        const groups = new Map<string, Set<number>>();
+        const groups = new Map<string, Seen>();
         for (const label of labels) {
           const name = map[label] ?? label;
-          const g = groups.get(name) ?? new Set<number>();
-          seen[kind].get(label)!.forEach((n) => g.add(n));
+          const g = groups.get(name) ?? { idx: new Set<number>(), ev: [] };
+          const s = seen[kind].get(label)!;
+          s.idx.forEach((n) => g.idx.add(n));
+          g.ev.push(...s.ev);
           groups.set(name, g);
         }
-        for (const [theme, idxs] of groups) {
-          const first = [...idxs].sort((x, y) => x - y)[0];
-          const body = reviews[first]?.body ?? "";
+        for (const [theme, g] of groups) {
+          // example comes from evidence the model quoted for this theme, never from an unrelated review
+          const ex = g.ev[0] ?? "";
           themes.push({
-            kind, theme, mentions: idxs.size,
-            percent: Math.round((idxs.size / reviews.length) * 100),
-            example: body.length > 140 ? body.slice(0, 140) + "..." : body,
+            kind, theme, mentions: g.idx.size,
+            percent: Math.round((g.idx.size / reviews.length) * 100),
+            example: ex.length > 140 ? ex.slice(0, 140) + "..." : ex,
           });
         }
       })
@@ -69,7 +70,13 @@ export async function POST(req: NextRequest) {
       await supabase.from("insights").insert(themes.map(({ kind, theme, mentions, example }) => ({ asin: a, kind, theme, mentions, example })));
     }
 
-    const brief = await writeBrief(product?.title ?? a, themes.slice(0, 40).map(({ kind, theme, mentions, percent }) => ({ kind, theme, mentions, percent })), reviews.length);
+    // Single-mention themes are left out of the brief unless the sample is tiny
+    const forBrief = themes.filter((t) => t.mentions >= 2 || reviews.length < 5).slice(0, 40);
+    const brief = await writeBrief(
+      product?.title ?? a,
+      forBrief.map(({ kind, theme, mentions, percent }) => ({ kind, theme, mentions, percent })),
+      reviews.length
+    );
     await supabase.from("briefs").insert({ category: product?.title ?? a, content: brief });
     return NextResponse.json({ ok: true, themes, brief, reviewCount: reviews.length });
   } catch (e) {

@@ -151,13 +151,19 @@ export default function Home() {
 
             {analysis && (
               <section className="space-y-4">
+                {analysis.reviewCount < 10 && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                    Low sample: only {analysis.reviewCount} reviews analysed. Treat percentages as rough, and add more reviews for reliable results.
+                  </p>
+                )}
                 <div className="grid gap-4 md:grid-cols-3">
                   {[["complaint", "Complaints", "bg-red-50 border-red-200"], ["missing_feature", "Missing features", "bg-amber-50 border-amber-200"], ["praise", "What buyers love", "bg-green-50 border-green-200"]].map(([k, label, cls]) => (
                     <div key={k} className={`rounded-xl border p-4 ${cls}`}>
                       <h4 className="mb-2 font-semibold">{label}</h4>
+                      {analysis.themes.filter((t: any) => t.kind === k).length === 0 && <p className="text-sm text-gray-500">None found in these reviews</p>}
                       <ul className="space-y-1 text-sm">
                         {analysis.themes.filter((t: any) => t.kind === k).slice(0, 8).map((t: any) => (
-                          <li key={t.theme}>
+                          <li key={t.theme} className={t.mentions === 1 ? "opacity-60" : ""}>
                             <div className="flex justify-between gap-2"><span>{t.theme}</span><span className="font-medium">{t.mentions} · {t.percent}%</span></div>
                             {t.example && <p className="mt-0.5 truncate text-xs italic text-gray-500">“{t.example}”</p>}
                           </li>

@@ -5,22 +5,25 @@ const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const MODEL = process.env.OPENAI_MODEL!;
 
 const SYSTEM = `You analyze Amazon product reviews for a product-research tool.
-For each numbered review extract:
-- complaints: problems the buyer reports (short lowercase English noun phrases, e.g. "lid leaks")
-- missing_features: things the buyer wishes the product had
-- praise: things the buyer liked
-Reviews may be in any language; always answer in English.
-Only include what is explicitly stated. Use empty arrays if none.
-Do not quote reviews or include personal information.
-Return JSON: {"items":[{"review_index":0,"complaints":[],"missing_features":[],"praise":[]}]}`;
+For each numbered review extract tags in three lists: complaints (problems the buyer reports), missing_features (things the buyer wishes the product had), praise (things the buyer liked).
+Each tag is {"theme": ..., "evidence": ...}.
+- theme: a short lowercase English label for a product attribute a seller could act on, such as quality, durability, size, fit, price, packaging, battery life, brightness, ease of use, appearance, safety, instructions, missing parts. Do NOT tag general sentiment, purchase intent, who it was bought for, gift occasions or shipping speed.
+- evidence: the exact phrase from that same review that supports the tag (max 15 words), translated to English if the review is in another language.
+Reviews may be in any language. Only include what is explicitly stated. Use empty arrays if none. No personal information.
+Return JSON: {"items":[{"review_index":0,"complaints":[{"theme":"","evidence":""}],"missing_features":[],"praise":[]}]}`;
+
+const Tag = z.union([
+  z.string().transform((t) => ({ theme: t, evidence: "" })),
+  z.object({ theme: z.string(), evidence: z.string().default("") }),
+]);
 
 const TagSchema = z.object({
   items: z.array(
     z.object({
       review_index: z.number(),
-      complaints: z.array(z.string()),
-      missing_features: z.array(z.string()),
-      praise: z.array(z.string()),
+      complaints: z.array(Tag),
+      missing_features: z.array(Tag),
+      praise: z.array(Tag),
     })
   ),
 });
@@ -40,7 +43,7 @@ export async function tagReviews(reviews: { body: string; rating?: number | null
 
 const BRIEF_SYSTEM = `You write a one-page product improvement brief for an Amazon private-label seller.
 You receive JSON with a product title, number of reviews analysed, and ranked themes (kind: complaint, missing_feature or praise, with mention counts).
-Each theme has mentions (number of reviews) and percent of reviews.
+Each theme has mentions (number of reviews) and percent of reviews. Themes mentioned in only one review are omitted on purpose, so do not speculate about them. If reviewCount is under 10, begin the Snapshot with "Low sample" and say the percentages are rough.
 Write in English with these sections: Snapshot, What buyers love, Pain points (ranked, with percent), Opportunities (build this better), Suggested listing bullets (3 to 5, based on praise), Caveats.
 Use only the data given. Do not invent numbers or quotes. In Caveats, mention the sample size and that the reviews were supplied by the user, so they may not represent all buyers.`;
 
