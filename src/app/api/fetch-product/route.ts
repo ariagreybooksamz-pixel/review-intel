@@ -11,6 +11,11 @@ export async function POST(req: NextRequest) {
   const asin = String(body.asin ?? "").trim().toUpperCase();
   const domain = String(body.domain ?? "UK").toUpperCase();
   const refresh = Boolean(body.refresh);
+  // Optional Amazon cookie for US reviews: used for this request only, never stored or logged
+  const cookie = String(body.cookie ?? "").trim();
+  if (cookie && (cookie.length > 8000 || /[\r\n]/.test(cookie))) {
+    return NextResponse.json({ error: "Cookie looks invalid. Paste it as a single line." }, { status: 400 });
+  }
 
   if (!/^[A-Z0-9]{10}$/.test(asin)) return NextResponse.json({ error: "Invalid ASIN" }, { status: 400 });
   if (!DOMAINS.includes(domain)) return NextResponse.json({ error: "Unknown marketplace" }, { status: 400 });
@@ -18,15 +23,15 @@ export async function POST(req: NextRequest) {
   if (!refresh) {
     const { data: p } = await supabase.from("products").select("raw").eq("asin", asin).maybeSingle();
     const { data: rs } = await supabase.from("reviews").select(COLS).eq("asin", asin);
-    if (p?.raw && (domain === "US" || (rs && rs.length > 0))) {
+    if (p?.raw && ((domain === "US" && !cookie) || (rs && rs.length > 0))) {
       return NextResponse.json({ ok: true, cached: true, asin, domain, product: p.raw?.data?.amazonProduct ?? p.raw, reviews: rs ?? [] });
     }
   }
 
-  // US review text needs an Amazon cookie, so the reviews call is skipped for US
+  // US review text needs an Amazon cookie; without one the reviews call is skipped
   const [prodRes, revRes] = await Promise.allSettled([
     canopyGet("/api/amazon/product", { asin, domain }),
-    domain === "US" ? Promise.resolve(null) : canopyGet("/api/amazon/product/top-reviews", { asin, domain }),
+    domain === "US" && !cookie ? Promise.resolve(null) : canopyGet("/api/amazon/product/top-reviews", { asin, domain }, cookie ? { AMAZON_COOKIE: cookie } : {}),
   ]);
 
   if (prodRes.status === "rejected") {

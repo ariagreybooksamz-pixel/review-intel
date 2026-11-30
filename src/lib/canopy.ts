@@ -3,11 +3,11 @@ import { createHash } from "crypto";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Json = any;
 
-export async function canopyGet(path: string, params: Record<string, string>) {
+export async function canopyGet(path: string, params: Record<string, string>, extraHeaders: Record<string, string> = {}) {
   const url = new URL(`https://rest.canopyapi.co${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const res = await fetch(url, {
-    headers: { "API-KEY": process.env.CANOPY_API_KEY! },
+    headers: { "API-KEY": process.env.CANOPY_API_KEY!, ...extraHeaders },
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Canopy ${res.status} on ${path}`);

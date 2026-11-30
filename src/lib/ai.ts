@@ -40,12 +40,13 @@ export async function tagReviews(reviews: { body: string; rating?: number | null
 
 const BRIEF_SYSTEM = `You write a one-page product improvement brief for an Amazon private-label seller.
 You receive JSON with a product title, number of reviews analysed, and ranked themes (kind: complaint, missing_feature or praise, with mention counts).
-Write in English with these sections: Snapshot, What buyers love (use in the listing), Pain points (ranked), Opportunities (build this better), Caveats.
-Use only the data given. Do not invent numbers or quotes. In Caveats, mention the sample size and that top reviews skew positive.`;
+Each theme has mentions (number of reviews) and percent of reviews.
+Write in English with these sections: Snapshot, What buyers love, Pain points (ranked, with percent), Opportunities (build this better), Suggested listing bullets (3 to 5, based on praise), Caveats.
+Use only the data given. Do not invent numbers or quotes. In Caveats, mention the sample size and that the reviews were supplied by the user, so they may not represent all buyers.`;
 
 export async function writeBrief(
   title: string,
-  themes: { kind: string; theme: string; mentions: number }[],
+  themes: { kind: string; theme: string; mentions: number; percent?: number }[],
   reviewCount: number
 ) {
   const res = await client.chat.completions.create({
@@ -56,4 +57,64 @@ export async function writeBrief(
     ],
   });
   return res.choices[0].message.content ?? "";
+}
+
+const MergeSchema = z.object({ groups: z.array(z.object({ name: z.string(), members: z.array(z.string()) })) });
+
+// Groups near-duplicate themes (e.g. "short battery life" and "batteries die fast")
+export async function mergeThemes(themes: string[]): Promise<Record<string, string>> {
+  if (themes.length < 2) return {};
+  try {
+    const res = await client.chat.completions.create({
+      model: MODEL,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: `Group theme labels that mean the same thing. Never group different problems together.
+Return JSON: {"groups":[{"name":"short canonical name","members":["exact input labels"]}]}.
+Every input label must appear in exactly one group.`,
+        },
+        { role: "user", content: JSON.stringify(themes) },
+      ],
+    });
+    const parsed = MergeSchema.parse(JSON.parse(res.choices[0].message.content ?? "{}"));
+    const map: Record<string, string> = {};
+    for (const g of parsed.groups) for (const m of g.members) map[m] = g.name.trim().toLowerCase();
+    return map;
+  } catch {
+    return {};
+  }
+}
+
+const ListingSchema = z.object({
+  title: z.string(),
+  bullets: z.array(z.string()),
+  description: z.string(),
+  improvements: z.array(z.object({ change: z.string(), reason: z.string(), impact: z.string(), effort: z.string() })),
+});
+
+const LISTING_SYSTEM = `You are an Amazon listing and product development expert.
+Input JSON has the current product (title, brand, price, bullets, specs) and ranked review themes (kind: complaint, missing_feature, praise; mentions; percent of reviews).
+Return JSON: {"title": string (max 180 chars), "bullets": [5 strings], "description": string (120-200 words), "improvements": [{"change": string, "reason": string, "impact": "high|medium|low", "effort": "low|medium|high"}]}.
+Rules:
+- Listing copy may only state facts found in the current product data or praised in reviews. Never invent specs, certifications, materials, safety or medical claims.
+- Do not claim a problem is fixed in the copy. Put fixes under improvements.
+- Bullets start with a short benefit phrase in capitals, then one sentence. No emojis, no superlatives like "best".
+- Give 5 to 8 improvements ordered by impact; each reason must cite the matching theme and its percent.`;
+
+export async function writeListing(
+  product: { title?: string; brand?: string; price?: string; bullets: string[]; specs: { name: string; value: string }[] },
+  themes: { kind: string; theme: string; mentions: number; percent: number }[],
+  reviewCount: number
+) {
+  const res = await client.chat.completions.create({
+    model: MODEL,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: LISTING_SYSTEM },
+      { role: "user", content: JSON.stringify({ product, reviewCount, themes }) },
+    ],
+  });
+  return ListingSchema.parse(JSON.parse(res.choices[0].message.content ?? "{}"));
 }

@@ -23,6 +23,8 @@ export default function Home() {
   const [result, setResult] = useState<any>(null);
   const [analysis, setAnalysis] = useState<any>(null);
   const [pasteText, setPasteText] = useState("");
+  const [cookie, setCookie] = useState("");
+  const [listing, setListing] = useState<any>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -35,13 +37,15 @@ export default function Home() {
 
   const load = async (refresh = false, a = asin) => {
     setAnalysis(null);
-    setResult(await post("/api/fetch-product", { asin: a.trim(), domain, refresh }));
+    setListing(null);
+    setResult(await post("/api/fetch-product", { asin: a.trim(), domain, refresh, cookie: domain === "US" ? cookie.trim() : "" }));
   };
   const addReviews = () => guard("add", async () => {
     const j = await post("/api/add-reviews", { asin: result.asin, text: pasteText });
     setPasteText(""); setNotice(`${j.added} reviews added`);
     await load(false, result.asin);
   });
+  const makeListing = () => guard("listing", async () => setListing((await post("/api/listing", { asin: result.asin })).listing));
   const analyze = () => guard("analyze", async () => setAnalysis(await post("/api/analyze", { asin: result.asin })));
 
   const p = result?.product;
@@ -71,7 +75,13 @@ export default function Home() {
           </button>
         </div>
 
-        {domain === "US" && <p className="text-sm text-gray-500">For amazon.com, product details load automatically. Add review text by pasting it below the product.</p>}
+        {domain === "US" && (
+          <details className="rounded-xl border bg-white p-4">
+            <summary className="cursor-pointer font-medium">Amazon.com review text (optional)</summary>
+            <p className="mt-2 text-sm text-gray-500">Product details load without this. To fetch top reviews for amazon.com, paste your signed-in Amazon cookie. It stays in this page, is sent only with the request and is never saved. Use a personal account, not a seller or partner account. It expires, so paste a fresh one if you get an error. You can also add reviews by pasting text below the product.</p>
+            <input type="password" autoComplete="off" className="mt-3 w-full rounded-lg border p-3 text-sm" placeholder="Amazon cookie (optional)" value={cookie} onChange={(e) => setCookie(e.target.value)} />
+          </details>
+        )}
         {error && <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{error}</div>}
         {notice && <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
 
@@ -79,7 +89,7 @@ export default function Home() {
           <>
             <div className="flex items-center gap-3 text-sm">
               <span className={`rounded-full px-3 py-1 ${result.cached ? "bg-blue-100 text-blue-800" : "bg-green-100 text-green-800"}`}>
-                {result.cached ? "Saved data (0 requests used)" : `Fresh from Canopy (${result.domain === "US" ? 1 : 2} used)`}
+                {result.cached ? "Saved data (0 requests used)" : "Fresh from Canopy"}
               </span>
               <button className="text-gray-500 underline disabled:opacity-40" onClick={() => guard("fetch", () => load(true))} disabled={!!busy}>Refresh</button>
             </div>
@@ -147,16 +157,64 @@ export default function Home() {
                       <h4 className="mb-2 font-semibold">{label}</h4>
                       <ul className="space-y-1 text-sm">
                         {analysis.themes.filter((t: any) => t.kind === k).slice(0, 8).map((t: any) => (
-                          <li key={t.theme} className="flex justify-between gap-2"><span>{t.theme}</span><span className="font-medium">{t.mentions}</span></li>
+                          <li key={t.theme}>
+                            <div className="flex justify-between gap-2"><span>{t.theme}</span><span className="font-medium">{t.mentions} · {t.percent}%</span></div>
+                            {t.example && <p className="mt-0.5 truncate text-xs italic text-gray-500">“{t.example}”</p>}
+                          </li>
                         ))}
                       </ul>
                     </div>
                   ))}
                 </div>
                 <article className="rounded-xl border bg-white p-6">
-                  <h3 className="mb-3 text-lg font-semibold">Product brief</h3>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-lg font-semibold">Product brief</h3>
+                    <button className="text-sm text-gray-500 underline" onClick={() => navigator.clipboard.writeText(analysis.brief)}>Copy brief</button>
+                  </div>
                   <div className="whitespace-pre-wrap text-sm text-gray-800">{analysis.brief}</div>
                 </article>
+
+                <button className="rounded-lg bg-emerald-600 px-5 py-3 font-medium text-white disabled:opacity-40" onClick={makeListing} disabled={!!busy}>
+                  {busy === "listing" ? "Writing..." : "Generate listing and improvements"}
+                </button>
+
+                {listing && (
+                  <>
+                    <article className="space-y-4 rounded-xl border bg-white p-6">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-lg font-semibold">Suggested listing</h3>
+                        <button className="text-sm text-gray-500 underline" onClick={() => navigator.clipboard.writeText(`${listing.title}\n\n${listing.bullets.map((b: string) => "• " + b).join("\n")}\n\n${listing.description}`)}>Copy all</button>
+                      </div>
+                      <div><p className="text-xs text-gray-500">Title</p><p className="text-sm font-medium">{listing.title}</p></div>
+                      <div>
+                        <p className="text-xs text-gray-500">Bullets</p>
+                        <ul className="list-disc space-y-1 pl-5 text-sm">{listing.bullets.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>
+                      </div>
+                      <div><p className="text-xs text-gray-500">Description</p><p className="whitespace-pre-wrap text-sm">{listing.description}</p></div>
+                      {p?.featureBullets?.length > 0 && (
+                        <details>
+                          <summary className="cursor-pointer text-sm text-gray-500">Current listing bullets</summary>
+                          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-gray-600">{p.featureBullets.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>
+                        </details>
+                      )}
+                      <p className="text-xs text-gray-400">Review before publishing: confirm every claim is true for your product and follows Amazon listing rules.</p>
+                    </article>
+
+                    <article className="space-y-3 rounded-xl border bg-white p-6">
+                      <h3 className="text-lg font-semibold">Product improvements</h3>
+                      {listing.improvements.map((x: any, i: number) => (
+                        <div key={i} className="rounded-lg border p-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium">{x.change}</span>
+                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs text-indigo-800">Impact: {x.impact}</span>
+                            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700">Effort: {x.effort}</span>
+                          </div>
+                          <p className="mt-1 text-sm text-gray-600">{x.reason}</p>
+                        </div>
+                      ))}
+                    </article>
+                  </>
+                )}
               </section>
             )}
           </>
