@@ -26,12 +26,7 @@ export function findReviewArray(o: Json, depth = 0): Json[] | null {
   if (!o || typeof o !== "object" || depth > 5) return null;
   if (Array.isArray(o)) {
     const first = o[0];
-    if (
-      first &&
-      typeof first === "object" &&
-      Object.keys(first).some((k) => /body|text|content/i.test(k))
-    )
-      return o;
+    if (first && typeof first === "object" && Object.keys(first).some((k) => /body|text|content/i.test(k))) return o;
     for (const x of o) {
       const r = findReviewArray(x, depth + 1);
       if (r) return r;
@@ -45,33 +40,20 @@ export function findReviewArray(o: Json, depth = 0): Json[] | null {
   return null;
 }
 
-const PERSONAL = /author|reviewer|profile|user|name|avatar/i;
-
 export function mapReview(r: Json) {
   const body = String(pick(r, ["body", "text", "content", "reviewText"]) ?? "");
   const title = String(pick(r, ["title", "headline"]) ?? "");
   const rating = Number(pick(r, ["rating", "stars", "ratingValue"]));
   const date = pick(r, ["date", "reviewedAt", "createdAt"]);
-  const verifiedRaw = pick(r, [
-    "isVerified",
-    "verifiedPurchase",
-    "verified",
-    "isVerifiedPurchase",
-  ]);
+  const v = pick(r, ["isVerified", "verifiedPurchase", "verified", "isVerifiedPurchase"]);
   const id = pick(r, ["id", "reviewId"]);
-  const clean = Object.fromEntries(
-    Object.entries(r).filter(([k]) => !PERSONAL.test(k))
-  );
   return {
-    source_id: String(
-      id ??
-        createHash("sha1").update(title + body).digest("hex").slice(0, 16)
-    ),
+    source_id: String(id ?? createHash("sha1").update(title + body).digest("hex").slice(0, 16)),
     title,
     body,
     rating: Number.isFinite(rating) ? rating : null,
     reviewed_at: date ? String(date) : null,
-    verified: typeof verifiedRaw === "boolean" ? verifiedRaw : null,
-    raw: clean,
+    verified: typeof v === "boolean" ? v : null,
+    raw: { source: "canopy" },
   };
 }
