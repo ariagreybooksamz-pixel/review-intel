@@ -2,73 +2,30 @@
 import { useState } from "react";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Json = any;
-
-const get = (o: Json, path: string) =>
-  path.split(".").reduce((a, k) => (a == null ? undefined : a[k]), o);
-
-const pick = (o: Json, paths: string[]) => {
-  for (const p of paths) {
-    const v = get(o, p);
-    if (v !== undefined && v !== null && v !== "") return v;
-  }
-  return undefined;
+type Review = {
+  source_id: string;
+  title: string | null;
+  body: string;
+  rating: number | null;
+  reviewed_at: string | null;
+  verified: boolean | null;
 };
 
-const text = (v: Json): string =>
-  v == null
-    ? ""
-    : typeof v === "object"
-    ? String(v.display ?? v.value ?? v.text ?? JSON.stringify(v))
-    : String(v);
-
-function findReviews(o: Json, depth = 0): Json[] | null {
-  if (!o || typeof o !== "object" || depth > 5) return null;
-  if (Array.isArray(o)) {
-    const first = o[0];
-    if (
-      first &&
-      typeof first === "object" &&
-      Object.keys(first).some((k) => /body|text|content|review/i.test(k))
-    )
-      return o;
-    for (const x of o) {
-      const r = findReviews(x, depth + 1);
-      if (r) return r;
-    }
-    return null;
-  }
-  for (const k of Object.keys(o)) {
-    const r = findReviews(o[k], depth + 1);
-    if (r) return r;
-  }
-  return null;
-}
-
-function keyPaths(o: Json, prefix = "", depth = 0, out: string[] = []) {
-  if (depth > 4 || o == null) return out;
-  if (Array.isArray(o)) {
-    out.push(`${prefix}[] (${o.length} items)`);
-    if (o[0] && typeof o[0] === "object") keyPaths(o[0], prefix + "[]", depth + 1, out);
-    return out;
-  }
-  if (typeof o === "object") {
-    for (const k of Object.keys(o)) {
-      const v = o[k];
-      const p = prefix ? `${prefix}.${k}` : k;
-      if (Array.isArray(v)) keyPaths(v, p, depth + 1, out);
-      else if (v && typeof v === "object") {
-        out.push(`${p} (object)`);
-        keyPaths(v, p, depth + 1, out);
-      } else out.push(`${p}: ${typeof v}`);
-    }
-  }
-  return out;
-}
+const DOMAINS = [
+  ["UK", "amazon.co.uk"],
+  ["CA", "amazon.ca"],
+  ["AU", "amazon.com.au"],
+  ["IN", "amazon.in"],
+  ["DE", "amazon.de"],
+  ["FR", "amazon.fr"],
+  ["IT", "amazon.it"],
+  ["ES", "amazon.es"],
+];
 
 export default function Home() {
   const [asin, setAsin] = useState("");
-  const [result, setResult] = useState<Json>(null);
+  const [domain, setDomain] = useState("UK");
+  const [result, setResult] = useState<any>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -79,7 +36,7 @@ export default function Home() {
       const res = await fetch("/api/fetch-product", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ asin: asin.trim(), refresh }),
+        body: JSON.stringify({ asin: asin.trim(), domain, refresh }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Request failed");
@@ -91,41 +48,38 @@ export default function Home() {
     setLoading(false);
   }
 
-  const root = result?.data;
-  const product = root?.data?.amazonProduct ?? root?.data ?? root ?? {};
-
-  const title = text(pick(product, ["title", "name"]));
-  const brand = text(pick(product, ["brand", "brandName"]));
-  const image = text(
-    pick(product, ["mainImageUrl", "imageUrl", "image", "images.0", "imageUrls.0"])
-  );
-  const price = text(pick(product, ["price", "price.display", "currentPrice", "buyBoxPrice"]));
-  const rating = text(pick(product, ["rating", "averageRating", "stars"]));
-  const ratingsTotal = text(pick(product, ["ratingsTotal", "reviewCount", "ratingsCount", "numberOfRatings"]));
-
-  const reviews: Json[] =
-    pick(product, ["topReviews", "reviews", "customerReviews"]) ??
-    findReviews(product) ??
-    [];
-
-  const paths = result ? keyPaths(product) : [];
+  const p = result?.product;
+  const reviews: Review[] = result?.reviews ?? [];
+  const rb = p?.ratingsBreakdown;
+  const names = ["", "one", "two", "three", "four", "five"];
+  const bars = rb
+    ? [5, 4, 3, 2, 1].map((n) => ({ n, count: rb[`${names[n]}StarRatingsCount`] ?? 0 }))
+    : [];
+  const barTotal = bars.reduce((s, b) => s + b.count, 0) || 1;
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
       <header className="border-b bg-white">
         <div className="mx-auto max-w-5xl px-6 py-4">
           <h1 className="text-xl font-bold">Review Intelligence</h1>
-          <p className="text-sm text-gray-500">
-            Turn competitor reviews into product briefs
-          </p>
+          <p className="text-sm text-gray-500">Turn competitor reviews into product briefs</p>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <select
+            className="rounded-lg border bg-white p-3"
+            value={domain}
+            onChange={(e) => setDomain(e.target.value)}
+          >
+            {DOMAINS.map(([code, site]) => (
+              <option key={code} value={code}>{site}</option>
+            ))}
+          </select>
           <input
-            className="flex-1 rounded-lg border bg-white p-3 outline-none focus:ring-2 focus:ring-black"
-            placeholder="Enter an ASIN, e.g. B0XXXXXXXX"
+            className="min-w-64 flex-1 rounded-lg border bg-white p-3 outline-none focus:ring-2 focus:ring-black"
+            placeholder="ASIN from that site, e.g. B0XXXXXXXX"
             value={asin}
             onChange={(e) => setAsin(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && asin.trim() && run()}
@@ -140,92 +94,75 @@ export default function Home() {
         </div>
 
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">
-            {error}
-          </div>
+          <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">{error}</div>
         )}
 
-        {result && (
+        {result && p && (
           <>
             <div className="flex items-center gap-3 text-sm">
-              <span
-                className={`rounded-full px-3 py-1 ${
-                  result.cached
-                    ? "bg-blue-100 text-blue-800"
-                    : "bg-green-100 text-green-800"
-                }`}
-              >
-                {result.cached ? "From saved data (no request used)" : "Fresh from Canopy (1 request used)"}
+              <span className={`rounded-full px-3 py-1 ${result.cached ? "bg-blue-100 text-blue-800" : "bg-green-100 text-green-800"}`}>
+                {result.cached ? "Saved data (0 requests used)" : "Fresh from Canopy (2 requests used)"}
               </span>
-              <button
-                className="text-gray-500 underline disabled:opacity-40"
-                onClick={() => run(true)}
-                disabled={loading}
-              >
-                Refresh (uses 1 request)
+              <button className="text-gray-500 underline disabled:opacity-40" onClick={() => run(true)} disabled={loading}>
+                Refresh (2 requests)
               </button>
             </div>
 
-            <section className="flex gap-6 rounded-xl border bg-white p-6 shadow-sm">
-              {image && (
+            <section className="flex flex-col gap-6 rounded-xl border bg-white p-6 shadow-sm sm:flex-row">
+              {p.mainImageUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={image} alt={title} className="h-40 w-40 rounded-lg object-contain" />
+                <img src={p.mainImageUrl} alt={p.title} className="h-44 w-44 rounded-lg object-contain" />
               )}
-              <div className="space-y-2">
-                <h2 className="text-lg font-semibold">{title || "Title not found"}</h2>
-                {brand && <p className="text-sm text-gray-500">{brand}</p>}
+              <div className="flex-1 space-y-2">
+                <h2 className="text-lg font-semibold">{p.title}</h2>
+                <p className="text-sm text-gray-500">{p.brand}</p>
                 <div className="flex flex-wrap gap-4 text-sm">
-                  {price && <span className="font-medium">Price: {price}</span>}
-                  {rating && <span>★ {rating}</span>}
-                  {ratingsTotal && <span>{ratingsTotal} ratings</span>}
+                  {p.price?.display && <span className="font-medium">{p.price.display}</span>}
+                  {p.rating && <span className="text-amber-600">★ {p.rating}</span>}
+                  {p.ratingsTotal != null && <span>{p.ratingsTotal} ratings</span>}
                 </div>
                 <p className="text-xs text-gray-400">ASIN {result.asin}</p>
               </div>
+              {bars.length > 0 && (
+                <div className="w-full space-y-1 sm:w-56">
+                  {bars.map((b) => (
+                    <div key={b.n} className="flex items-center gap-2 text-xs">
+                      <span className="w-6">{b.n}★</span>
+                      <div className="h-2 flex-1 rounded bg-gray-200">
+                        <div className="h-2 rounded bg-amber-500" style={{ width: `${(b.count / barTotal) * 100}%` }} />
+                      </div>
+                      <span className="w-6 text-right">{b.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="space-y-3">
-              <h3 className="text-lg font-semibold">
-                Reviews found: {reviews.length}
-              </h3>
-              {reviews.length === 0 && (
-                <p className="rounded-lg border border-dashed p-4 text-sm text-gray-500">
-                  No reviews detected in this response. Open &quot;Data structure&quot; below and send it to me.
+              <h3 className="text-lg font-semibold">Top reviews: {reviews.length}</h3>
+              {result.reviewError && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                  Reviews problem: {result.reviewError}
                 </p>
               )}
-              {reviews.map((r: Json, i: number) => (
-                <article key={i} className="rounded-xl border bg-white p-4 shadow-sm">
+              {result.reviewKeys && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                  Reviews came back but I couldn&apos;t read the text. Send these field names: {result.reviewKeys.join(", ")}
+                </p>
+              )}
+              {reviews.map((r) => (
+                <article key={r.source_id} className="rounded-xl border bg-white p-4 shadow-sm">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-medium">
-                      {text(pick(r, ["title", "headline"])) || `Review ${i + 1}`}
-                    </span>
-                    <span className="text-amber-600">
-                      {text(pick(r, ["rating", "stars", "ratingValue"])) &&
-                        `★ ${text(pick(r, ["rating", "stars", "ratingValue"]))}`}
-                    </span>
+                    <span className="font-medium">{r.title || "Review"}</span>
+                    {r.rating != null && <span className="text-amber-600">★ {r.rating}</span>}
                   </div>
-                  <p className="mt-2 text-sm text-gray-700">
-                    {text(pick(r, ["body", "text", "content", "reviewText"]))}
-                  </p>
+                  <p className="mt-2 text-sm text-gray-700">{r.body}</p>
                   <p className="mt-2 text-xs text-gray-400">
-                    {text(pick(r, ["date", "reviewedAt", "createdAt"]))}
+                    {r.verified ? "Verified purchase · " : ""}{r.reviewed_at ?? ""}
                   </p>
                 </article>
               ))}
             </section>
-
-            <details className="rounded-xl border bg-white p-4" open={reviews.length === 0}>
-              <summary className="cursor-pointer font-medium">Data structure (send me this)</summary>
-              <pre className="mt-3 max-h-96 overflow-auto rounded bg-gray-100 p-3 text-xs">
-                {paths.join("\n")}
-              </pre>
-            </details>
-
-            <details className="rounded-xl border bg-white p-4">
-              <summary className="cursor-pointer font-medium">Raw JSON</summary>
-              <pre className="mt-3 max-h-96 overflow-auto rounded bg-gray-100 p-3 text-xs">
-                {JSON.stringify(root, null, 2)}
-              </pre>
-            </details>
           </>
         )}
       </main>

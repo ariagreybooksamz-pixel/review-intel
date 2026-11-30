@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { canopyGet, findReviewArray, mapReview } from "@/lib/canopy";
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -12,39 +13,81 @@ function getSupabase() {
   return createClient(url, serviceRoleKey);
 }
 
+const DOMAINS = ["UK", "CA", "AU", "IN", "DE", "FR", "IT", "ES"];
+
 export async function POST(req: NextRequest) {
-  const { asin: rawAsin, refresh } = await req.json();
-  const asin = String(rawAsin ?? "").trim().toUpperCase();
+  const body = await req.json();
+  const asin = String(body.asin ?? "").trim().toUpperCase();
+  const domain = String(body.domain ?? "UK").toUpperCase();
+  const refresh = Boolean(body.refresh);
+
   if (!/^[A-Z0-9]{10}$/.test(asin)) {
     return NextResponse.json({ error: "Invalid ASIN" }, { status: 400 });
+  }
+  if (!DOMAINS.includes(domain)) {
+    return NextResponse.json(
+      { error: "Choose a non-US marketplace (US reviews need a cookie)." },
+      { status: 400 }
+    );
   }
 
   const supabase = getSupabase();
 
   if (!refresh) {
-    const { data: cached } = await supabase
-      .from("products")
-      .select("raw")
-      .eq("asin", asin)
-      .maybeSingle();
-    if (cached?.raw) {
-      return NextResponse.json({ ok: true, cached: true, asin, data: cached.raw });
+    const { data: p } = await supabase
+      .from("products").select("raw").eq("asin", asin).maybeSingle();
+    const { data: rs } = await supabase
+      .from("reviews")
+      .select("source_id,title,body,rating,reviewed_at,verified")
+      .eq("asin", asin);
+    if (p?.raw && rs && rs.length > 0) {
+      return NextResponse.json({
+        ok: true, cached: true, asin, domain,
+        product: p.raw?.data?.amazonProduct ?? p.raw,
+        reviews: rs,
+      });
     }
   }
 
-  const res = await fetch(
-    `https://rest.canopyapi.co/api/amazon/product?asin=${asin}`,
-    { headers: { "API-KEY": process.env.CANOPY_API_KEY! } }
-  );
-  if (!res.ok) {
-    return NextResponse.json({ error: `Canopy ${res.status}` }, { status: 502 });
+  const [prodRes, revRes] = await Promise.allSettled([
+    canopyGet("/api/amazon/product", { asin, domain }),
+    canopyGet("/api/amazon/product/top-reviews", { asin, domain }),
+  ]);
+
+  if (prodRes.status === "rejected") {
+    return NextResponse.json(
+      { error: String(prodRes.reason?.message ?? prodRes.reason) },
+      { status: 502 }
+    );
   }
-  const data = await res.json();
+  const product =
+    prodRes.value?.data?.amazonProduct ?? prodRes.value?.data ?? prodRes.value;
 
-  const { error } = await supabase
+  await supabase
     .from("products")
-    .upsert({ asin, raw: data }, { onConflict: "asin" });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    .upsert({ asin, title: product?.title ?? null, raw: product }, { onConflict: "asin" });
 
-  return NextResponse.json({ ok: true, cached: false, asin, data });
+  let reviews: ReturnType<typeof mapReview>[] = [];
+  let reviewError: string | undefined;
+  let reviewKeys: string[] | undefined;
+
+  if (revRes.status === "fulfilled") {
+    const arr = findReviewArray(revRes.value) ?? [];
+    reviews = arr.map(mapReview).filter((r) => r.body);
+    if (arr.length > 0 && reviews.length === 0) reviewKeys = Object.keys(arr[0]);
+    if (reviews.length > 0) {
+      const { error } = await supabase
+        .from("reviews")
+        .upsert(reviews.map((r) => ({ asin, ...r })), { onConflict: "asin,source_id" });
+      if (error) reviewError = error.message;
+    }
+  } else {
+    reviewError = String(revRes.reason?.message ?? revRes.reason);
+  }
+
+  return NextResponse.json({
+    ok: true, cached: false, asin, domain, product,
+    reviews: reviews.map(({ raw, ...rest }) => { void raw; return rest; }),
+    reviewError, reviewKeys,
+  });
 }
