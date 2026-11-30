@@ -13,7 +13,8 @@ function getSupabase() {
   return createClient(url, serviceRoleKey);
 }
 
-const DOMAINS = ["UK", "CA", "AU", "IN", "DE", "FR", "IT", "ES"];
+const DOMAINS = ["US", "UK", "CA", "AU", "IN", "DE", "FR", "IT", "ES"];
+const COLS = "source_id,title,body,rating,reviewed_at,verified";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
@@ -25,10 +26,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid ASIN" }, { status: 400 });
   }
   if (!DOMAINS.includes(domain)) {
-    return NextResponse.json(
-      { error: "Choose a non-US marketplace (US reviews need a cookie)." },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Unknown marketplace" }, { status: 400 });
   }
 
   const supabase = getSupabase();
@@ -37,22 +35,24 @@ export async function POST(req: NextRequest) {
     const { data: p } = await supabase
       .from("products").select("raw").eq("asin", asin).maybeSingle();
     const { data: rs } = await supabase
-      .from("reviews")
-      .select("source_id,title,body,rating,reviewed_at,verified")
-      .eq("asin", asin);
-    if (p?.raw && rs && rs.length > 0) {
+      .from("reviews").select(COLS).eq("asin", asin);
+    if (p?.raw && (domain === "US" || (rs && rs.length > 0))) {
       return NextResponse.json({
         ok: true, cached: true, asin, domain,
         product: p.raw?.data?.amazonProduct ?? p.raw,
-        reviews: rs,
+        reviews: rs ?? [],
       });
     }
   }
 
-  const [prodRes, revRes] = await Promise.allSettled([
-    canopyGet("/api/amazon/product", { asin, domain }),
-    canopyGet("/api/amazon/product/top-reviews", { asin, domain }),
-  ]);
+  const prodPromise = canopyGet("/api/amazon/product", { asin, domain });
+  // US review text needs an Amazon cookie, so we skip that call for US
+  const revPromise =
+    domain === "US"
+      ? Promise.resolve(null)
+      : canopyGet("/api/amazon/product/top-reviews", { asin, domain });
+
+  const [prodRes, revRes] = await Promise.allSettled([prodPromise, revPromise]);
 
   if (prodRes.status === "rejected") {
     return NextResponse.json(
@@ -67,27 +67,27 @@ export async function POST(req: NextRequest) {
     .from("products")
     .upsert({ asin, title: product?.title ?? null, raw: product }, { onConflict: "asin" });
 
-  let reviews: ReturnType<typeof mapReview>[] = [];
   let reviewError: string | undefined;
   let reviewKeys: string[] | undefined;
 
-  if (revRes.status === "fulfilled") {
+  if (revRes.status === "fulfilled" && revRes.value) {
     const arr = findReviewArray(revRes.value) ?? [];
-    reviews = arr.map(mapReview).filter((r) => r.body);
-    if (arr.length > 0 && reviews.length === 0) reviewKeys = Object.keys(arr[0]);
-    if (reviews.length > 0) {
+    const mapped = arr.map(mapReview).filter((r) => r.body);
+    if (arr.length > 0 && mapped.length === 0) reviewKeys = Object.keys(arr[0]);
+    if (mapped.length > 0) {
       const { error } = await supabase
         .from("reviews")
-        .upsert(reviews.map((r) => ({ asin, ...r })), { onConflict: "asin,source_id" });
+        .upsert(mapped.map((r) => ({ asin, ...r })), { onConflict: "asin,source_id" });
       if (error) reviewError = error.message;
     }
-  } else {
+  } else if (revRes.status === "rejected") {
     reviewError = String(revRes.reason?.message ?? revRes.reason);
   }
 
+  const { data: all } = await supabase.from("reviews").select(COLS).eq("asin", asin);
+
   return NextResponse.json({
     ok: true, cached: false, asin, domain, product,
-    reviews: reviews.map(({ raw, ...rest }) => { void raw; return rest; }),
-    reviewError, reviewKeys,
+    reviews: all ?? [], reviewError, reviewKeys,
   });
 }
