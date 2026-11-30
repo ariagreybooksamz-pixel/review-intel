@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { tagReviews, writeBrief, mergeThemes } from "@/lib/ai";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 type Kind = "complaint" | "missing_feature" | "praise";
 const KINDS: Kind[] = ["complaint", "missing_feature", "praise"];
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     await Promise.all(
       KINDS.map(async (kind) => {
         const labels = [...seen[kind].keys()].slice(0, 80);
-        const map = await mergeThemes(labels);
+        const map = labels.length >= 6 ? await mergeThemes(labels) : {};
         const groups = new Map<string, Seen>();
         for (const label of labels) {
           const name = map[label] ?? label;

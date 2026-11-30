@@ -12,7 +12,9 @@ const STAR = ["", "one", "two", "three", "four", "five"];
 
 async function post(url: string, body: object) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const json = await res.json();
+  const raw = await res.text();
+  let json: any;
+  try { json = JSON.parse(raw); } catch { throw new Error(`Server error (${res.status}): ${raw.slice(0, 200)}`); }
   if (!res.ok) throw new Error(json.error ?? "Request failed");
   return json;
 }

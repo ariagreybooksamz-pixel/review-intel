@@ -3,6 +3,8 @@ import { z } from "zod";
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const MODEL = process.env.OPENAI_MODEL!;
+// Optional: set OPENAI_REASONING_EFFORT=minimal in env to make reasoning models faster
+const EXTRA = process.env.OPENAI_REASONING_EFFORT ? { reasoning_effort: process.env.OPENAI_REASONING_EFFORT } : {};
 
 const SYSTEM = `You analyze Amazon product reviews for a product-research tool.
 For each numbered review extract tags in three lists: complaints (problems the buyer reports), missing_features (things the buyer wishes the product had), praise (things the buyer liked).
@@ -32,6 +34,7 @@ export async function tagReviews(reviews: { body: string; rating?: number | null
   const numbered = reviews.map((r, i) => `[${i}] (${r.rating ?? "?"} stars) ${r.body}`).join("\n\n");
   const res = await client.chat.completions.create({
     model: MODEL,
+    ...(EXTRA as object),
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: SYSTEM },
@@ -54,6 +57,7 @@ export async function writeBrief(
 ) {
   const res = await client.chat.completions.create({
     model: MODEL,
+    ...(EXTRA as object),
     messages: [
       { role: "system", content: BRIEF_SYSTEM },
       { role: "user", content: JSON.stringify({ title, reviewCount, themes }) },
@@ -70,6 +74,7 @@ export async function mergeThemes(themes: string[]): Promise<Record<string, stri
   try {
     const res = await client.chat.completions.create({
       model: MODEL,
+    ...(EXTRA as object),
       response_format: { type: "json_object" },
       messages: [
         {
@@ -113,6 +118,7 @@ export async function writeListing(
 ) {
   const res = await client.chat.completions.create({
     model: MODEL,
+    ...(EXTRA as object),
     response_format: { type: "json_object" },
     messages: [
       { role: "system", content: LISTING_SYSTEM },
