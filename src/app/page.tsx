@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { SAMPLE_ASIN, sampleAnalysis, sampleProduct, sampleReviews } from "@/lib/sampleReviews";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -151,7 +152,22 @@ export default function Home() {
             <h1 className="text-lg font-bold sm:text-xl">Review Intelligence</h1>
             <p className="text-xs text-slate-500 sm:text-sm">Turn competitor reviews into product briefs</p>
           </div>
-          <span className="hidden rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 sm:block">by Area71</span>
+          <a
+            href="https://area71bd.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Visit Area71"
+            className="shrink-0"
+          >
+            <Image
+              src="/area71-logo.png"
+              alt="Area71"
+              width={246}
+              height={102}
+              className="h-7 w-auto"
+              priority
+            />
+          </a>
         </div>
       </header>
 
@@ -370,8 +386,25 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="mt-auto border-t border-slate-200 bg-white px-4 py-5 text-center text-xs text-slate-500">
-        Built by Area71 · Amazon Solution Provider Network partner since 2019
+      <footer className="mt-auto border-t border-slate-200 bg-white px-4 py-5">
+        <div className="flex flex-col items-center justify-center gap-2 text-center text-xs text-slate-500 sm:flex-row">
+          <a
+            href="https://area71bd.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Visit Area71"
+            className="shrink-0"
+          >
+            <Image
+              src="/area71-logo.png"
+              alt="Area71"
+              width={246}
+              height={102}
+              className="h-[18px] w-auto"
+            />
+          </a>
+          <span>Built by Area71 · Amazon Solution Provider Network partner since 2019</span>
+        </div>
       </footer>
     </div>
   );
