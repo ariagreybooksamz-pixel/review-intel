@@ -41,30 +41,31 @@ export const sampleAnalysis = {
   reviewCount: 25,
   themes: [
     { kind: "complaint", theme: "lid leaks", mentions: 4, percent: 16, example: "the lid leaks when the bottle tips" },
-    { kind: "complaint", theme: "paint chips", mentions: 4, percent: 16, example: "the paint started to chip around the base" },
+    { kind: "complaint", theme: "paint chips", mentions: 3, percent: 12, example: "the paint started to chip around the base" },
     { kind: "complaint", theme: "cup holder fit", mentions: 3, percent: 12, example: "it does not fit my car cup holder" },
-    { kind: "complaint", theme: "hard to clean straw", mentions: 3, percent: 12, example: "the straw is difficult to pull apart and clean" },
+    { kind: "complaint", theme: "hard to clean straw", mentions: 4, percent: 16, example: "the straw is difficult to pull apart and clean" },
     { kind: "complaint", theme: "metallic taste", mentions: 3, percent: 12, example: "a slight metallic taste" },
     { kind: "missing_feature", theme: "leak-proof lid", mentions: 4, percent: 16, example: "a better lid seal" },
     { kind: "missing_feature", theme: "narrower base", mentions: 3, percent: 12, example: "needs to fit standard cup holders" },
-    { kind: "missing_feature", theme: "easy-clean straw", mentions: 3, percent: 12, example: "an easier way to clean the straw" },
-    { kind: "praise", theme: "keeps drinks cold", mentions: 5, percent: 20, example: "keeps drinks cold for at least 24 hours" },
+    { kind: "missing_feature", theme: "easy-clean straw", mentions: 4, percent: 16, example: "an easier way to clean the straw" },
+    { kind: "missing_feature", theme: "durable finish", mentions: 3, percent: 12, example: "a coating that does not chip" },
+    { kind: "praise", theme: "keeps drinks cold", mentions: 4, percent: 16, example: "keeps drinks cold for at least 24 hours" },
     { kind: "praise", theme: "sturdy construction", mentions: 4, percent: 16, example: "the bottle feels sturdy" },
-    { kind: "praise", theme: "attractive colours", mentions: 4, percent: 16, example: "love the colour choices" },
+    { kind: "praise", theme: "attractive colours", mentions: 3, percent: 12, example: "love the colour choices" },
   ],
   brief: `Snapshot
 Based on 25 sample reviews, buyers value temperature retention and durable construction, while lid reliability and cleaning convenience are the clearest opportunities. Treat these themes as directional because this is a demo dataset.
 
 What buyers love
-• Keeps drinks cold: 5 reviews (20%)
+• Keeps drinks cold: 4 reviews (16%)
 • Sturdy construction: 4 reviews (16%)
-• Attractive colours and finish: 4 reviews (16%)
+• Attractive colours and finish: 3 reviews (12%)
 
 Pain points
 • Lid leaks: 4 reviews (16%)
-• Paint chips: 4 reviews (16%)
+• Hard-to-clean straw: 4 reviews (16%)
+• Paint chips: 3 reviews (12%)
 • Cup holder fit: 3 reviews (12%)
-• Hard-to-clean straw: 3 reviews (12%)
 • Metallic taste: 3 reviews (12%)
 
 Opportunities

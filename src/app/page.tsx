@@ -58,6 +58,7 @@ export default function Home() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [showAllReviews, setShowAllReviews] = useState(false);
 
   async function guard(label: string, fn: () => Promise<void>) {
     setBusy(label);
@@ -75,6 +76,7 @@ export default function Home() {
   const load = async (refresh = false, a = asin) => {
     setAnalysis(null);
     setListing(null);
+    setShowAllReviews(false);
     setResult(await post("/api/fetch-product", {
       asin: a.trim(), domain, refresh, cookie: domain === "US" ? cookie.trim() : "",
     }));
@@ -99,6 +101,7 @@ export default function Home() {
   const trySample = () => guard("sample", async () => {
     setAsin(SAMPLE_ASIN);
     setListing(null);
+    setShowAllReviews(false);
     setNotice("Running the 25-review sample…");
 
     const mapped = sampleReviews.map((r) => ({
@@ -271,23 +274,6 @@ export default function Home() {
               </details>
             )}
 
-            {reviews.length > 0 && (
-              <section className="space-y-3">
-                <h3 className="text-lg font-semibold">Reviews: {reviews.length}</h3>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {reviews.map((r) => (
-                    <article key={r.source_id} className="rounded-xl border bg-white p-4">
-                      <div className="flex justify-between gap-3 text-sm">
-                        <span className="font-medium">{r.title || "Review"}</span>
-                        {r.rating != null && <span className="shrink-0 text-amber-600">★ {r.rating}</span>}
-                      </div>
-                      <p className="mt-2 text-sm text-slate-700">{r.body}</p>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )}
-
             {result.asin !== SAMPLE_ASIN && (
               <button
                 className="rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white disabled:opacity-40"
@@ -351,6 +337,32 @@ export default function Home() {
                     <ul className="list-disc space-y-1 pl-5 text-sm">{listing.bullets.map((b: string, i: number) => <li key={i}>{b}</li>)}</ul>
                     <p className="whitespace-pre-wrap text-sm text-slate-700">{listing.description}</p>
                   </article>
+                )}
+              </section>
+            )}
+
+            {reviews.length > 0 && (
+              <section className="space-y-3">
+                <h3 className="text-lg font-semibold">Reviews: {reviews.length}</h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {(showAllReviews ? reviews : reviews.slice(0, 6)).map((r) => (
+                    <article key={r.source_id} className="rounded-xl border bg-white p-4">
+                      <div className="flex justify-between gap-3 text-sm">
+                        <span className="font-medium">{r.title || "Review"}</span>
+                        {r.rating != null && <span className="shrink-0 text-amber-600">★ {r.rating}</span>}
+                      </div>
+                      <p className="mt-2 text-sm text-slate-700">{r.body}</p>
+                    </article>
+                  ))}
+                </div>
+                {reviews.length > 6 && (
+                  <button
+                    type="button"
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    onClick={() => setShowAllReviews((current) => !current)}
+                  >
+                    {showAllReviews ? "Show fewer reviews" : `Show all ${reviews.length} reviews`}
+                  </button>
                 )}
               </section>
             )}
